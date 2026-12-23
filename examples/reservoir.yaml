@@ -1,0 +1,43 @@
+# Example 1000-float array on a reservoir. Every value is illustrative, not a design:
+# replace the coefficients, criteria and site data with your own.
+array:
+  columns: 40            # west to east
+  rows: 25               # south to north
+  pitch_x: 2.6           # m
+  pitch_y: 2.6
+  float_length_x: 2.5
+  float_length_y: 2.5
+  float_height: 0.5
+  mass: 500              # kg per float, with panel
+  panel_area: 2.6        # m2 per float
+  panel_tilt_deg: 12
+  side_area: 0.3         # m2 per float, seen from east or west
+
+wind:
+  speed: 35              # m/s at panel height
+  directions: [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]  # compass, wind from
+  front: 1.2             # from the south
+  back: 1.4              # from the north
+  side: 1.2
+  shelter: [1.0, 0.7, 0.5]   # load factor by row from the upwind edge
+
+current:                 # runs with the wind
+  speed: 0.3             # m/s
+  drag: 1.0
+  friction: 0.005
+
+water_levels: [100, 105, 110]   # elevation, m
+
+mooring:
+  lines_per_side: 6
+  anchor_distance: 40    # m, horizontal, from the array edge
+  length_factor: 1.03    # line length / straight distance at the highest level
+  bed_elevation: {north: 90, south: 85, east: 88, west: 88}
+  line_type:
+    wet_weight: 110      # N/m
+    stiffness: 5.0e7     # EA, N
+    breaking_strength: 4.6e5  # N
+
+criteria:
+  minimum_safety_factor: 2.0
+  maximum_offset: 15     # m
