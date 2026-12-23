@@ -67,3 +67,37 @@ def test_missing_dynamic_section_is_explained():
     del cfg["dynamic"]
     with pytest.raises(ValueError, match="dynamic"):
         build_dynamic_study(cfg)
+
+
+def coupled():
+    cfg = small_dynamic()
+    cfg["array"] |= dict(columns=2, rows=2)
+    cfg["dynamic"]["time_step"] = 0.003
+    cfg["dynamic"]["waves"] = dict(type="regular", height=0.1, period=3, from_deg=0)
+    cfg["dynamic"]["hydro"] = dict(method="capytaine", panels=5, damping_heave=0, damping_surge=100)
+    return cfg
+
+
+def test_dynamic_study_with_capytaine(tmp_path, monkeypatch):
+    pytest.importorskip("capytaine")
+    monkeypatch.setattr("fpvsim.dynamic_study.CACHE", tmp_path)
+    study = build_dynamic_study(coupled())
+    assert study.body.added_mass.shape == (24, 24)
+    assert summarise(study, run_dynamic_study(study))["peak_line_tension_N"] > 0
+    cfg = coupled()
+    cfg["dynamic"]["waves"] = None
+    with pytest.raises(ValueError, match="needs waves"):
+        build_dynamic_study(cfg)
+    cfg["dynamic"]["hydro"]["method"] = "guess"
+    with pytest.raises(ValueError, match="must be"):
+        build_dynamic_study(cfg)
+
+
+def test_hydro_cli_prints_constants(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("capytaine")
+    monkeypatch.setattr("fpvsim.cli.CACHE", tmp_path / "cache")
+    study = tmp_path / "s.yaml"
+    study.write_text(yaml.safe_dump(coupled()))
+    assert main(["hydro", str(study), "--patch", "1", "--panels", "5"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert float(next(l for l in lines if "added_mass_heave" in l).split()[1]) == pytest.approx(5300, rel=0.05)

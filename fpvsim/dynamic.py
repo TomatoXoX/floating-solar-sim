@@ -12,6 +12,7 @@ from typing import Sequence
 import numpy as np
 
 from fpvsim.environment import Waves
+from fpvsim.hydrodynamics import WaveBody
 from fpvsim.layout import G, RHO_WATER, Array, Line
 from fpvsim.mooring_dynamics import MoorDynLines
 
@@ -22,7 +23,10 @@ class UnstableError(RuntimeError):
 
 @dataclass(frozen=True)
 class Hydro:
-    """Per-float coefficients. Constant with frequency and without interaction between floats."""
+    """Per-float coefficients. Constant with frequency and without interaction between floats.
+
+    With a :class:`WaveBody`, added mass must be zero here and the damping is viscous only.
+    """
 
     added_mass_heave: float   # [kg]
     added_mass_surge: float   # [kg]
@@ -89,8 +93,13 @@ def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 def simulate(array: Array, hydro: Hydro, connector: Connector, loads: Loads, duration: float, dt: float,
              waves: Waves | None = None, lines: Sequence[Line] = (), water_level: float = 0.0,
-             ramp: float = 20.0, initial_heave: float = 0.0, output_every: int = 5) -> Result:
-    """Integrate from rest. Loads grow from zero over ``ramp`` seconds; peaks are taken after that."""
+             ramp: float = 20.0, initial_heave: float = 0.0, output_every: int = 5,
+             body: WaveBody | None = None) -> Result:
+    """Integrate from rest. Loads grow from zero over ``ramp`` seconds; peaks are taken after that.
+
+    With ``body``, wave forces, added mass and wave damping come from it, including the
+    interaction between floats. Buoyancy still follows each float's actual position.
+    """
     steps = int(round(duration / dt))
     if steps < 1 or not 0 <= ramp < duration:
         raise ValueError("duration must be longer than the ramp")
@@ -105,6 +114,16 @@ def simulate(array: Array, hydro: Hydro, connector: Connector, loads: Loads, dur
                         m * (lx**2 + h**2) + hydro.added_mass_heave * lx**2,
                         (m + hydro.added_mass_surge) * (lx**2 + ly**2)]) / 12
     _check_step(array, hydro, connector, mass, inertia, dt)
+    if body is not None:
+        if hydro.added_mass_heave or hydro.added_mass_surge:
+            raise ValueError("added mass is given twice: in hydro and in body")
+        dry = np.tile(np.concatenate([mass, inertia]), array.count)
+        if body.added_mass.shape != (len(dry), len(dry)):
+            raise ValueError("body was computed for a different array")
+        inverse_mass = np.linalg.inv(np.diag(dry) + body.added_mass)
+        fastest = np.abs(np.linalg.eigvals(inverse_mass @ body.damping)).max()
+        if dt * fastest > 0.1:       # small next to the margin in _check_step
+            raise UnstableError(f"time step {dt} s is too large for the wave damping; use {0.1 / fastest:.2g} s or less")
 
     # Water loads act at four Gauss points under the float: exact for heave and tilt stiffness.
     gx, gy = lx / (2 * math.sqrt(3)), ly / (2 * math.sqrt(3))
@@ -127,6 +146,7 @@ def simulate(array: Array, hydro: Hydro, connector: Connector, loads: Loads, dur
     mooring = MoorDynLines(lines, water_level, pos[row, col] + fair_local) if len(lines) else None
     line_force = np.zeros((len(lines), 3))
     sea = _Sea(waves, array) if waves is not None else None
+    push = body.excitation_for(waves, array)[0] if body is not None and waves is not None else None
 
     log: list[tuple] = []
     peak_x = np.zeros((array.rows, max(array.columns - 1, 0)))
@@ -153,9 +173,11 @@ def simulate(array: Array, hydro: Hydro, connector: Connector, loads: Loads, dur
             else:
                 eta = ww = aw = np.zeros((*shape, 4))
                 uw = au = np.zeros((*shape, 4, 2))
-            depth = eta - p[..., 2]
+            depth = eta - p[..., 2]          # incident wave only
+            if body is not None:             # wave pressure and inertia are in the solved forces instead
+                aw, au = np.zeros_like(aw), np.zeros_like(au)
             f = np.empty_like(p)
-            wet = np.clip(depth, 0, h)
+            wet = np.clip(depth if body is None else -p[..., 2], 0, h)
             touching = depth > 0         # no damping or wave push on a corner lifted clear of the water
             f[..., 2] = (RHO_WATER * G * area * wet + touching * (
                 hydro.added_mass_heave * aw - hydro.damping_heave * (v[..., 2] - ww))) / 4
@@ -164,6 +186,15 @@ def simulate(array: Array, hydro: Hydro, connector: Connector, loads: Loads, dur
                 + (RHO_WATER * area * wet + hydro.added_mass_surge)[..., None] * au) / 4
             force = f.sum(-2)
             moment = _cross(r, f).sum(-2)
+            if body is not None:
+                water = -body.damping @ np.concatenate([vel, spin], -1).ravel()
+                if push is not None:
+                    drift = (pos - start)[..., :2].mean((0, 1)) @ waves.direction
+                    water += grow * ((waves.amplitude * np.exp(1j * (waves.k * drift - waves.omega * t + waves.phase)))
+                                     @ push).real
+                water = water.reshape(*shape, 6)
+                force += water[..., :3]
+                moment += water[..., 3:]
 
             # Weight, wind, current
             force[..., 2] -= m * G
@@ -200,8 +231,13 @@ def simulate(array: Array, hydro: Hydro, connector: Connector, loads: Loads, dur
                         raise UnstableError(f"floats capsized or the solution diverged at t = {t:.2f} s")
 
             # Semi-implicit Euler: new speeds first, then positions from the new speeds
-            vel += dt * force / mass
-            spin += dt * moment / inertia
+            if body is None:
+                vel += dt * force / mass
+                spin += dt * moment / inertia
+            else:
+                rate = (inverse_mass @ np.concatenate([force, moment], -1).ravel()).reshape(*shape, 6)
+                vel += dt * rate[..., :3]
+                spin += dt * rate[..., 3:]
             pos += dt * vel
             w, u = quat[..., :1], quat[..., 1:]
             dq = np.concatenate([-(spin * u).sum(-1, keepdims=True), w * spin + _cross(spin, u)], -1)

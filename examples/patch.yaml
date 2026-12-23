@@ -1,0 +1,70 @@
+# Example 25-float patch with wave forces from Capytaine. Every value is illustrative, not a design:
+# replace the coefficients, criteria and site data with your own.
+array:
+  columns: 5             # west to east
+  rows: 5                # south to north
+  pitch_x: 2.6           # m
+  pitch_y: 2.6
+  float_length_x: 2.5
+  float_length_y: 2.5
+  float_height: 0.5
+  mass: 500              # kg per float, with panel
+  panel_area: 2.6        # m2 per float
+  panel_tilt_deg: 12
+  side_area: 0.3         # m2 per float, seen from east or west
+
+wind:
+  speed: 35              # m/s at panel height
+  directions: [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]  # compass, wind from
+  front: 1.2             # from the south
+  back: 1.4              # from the north
+  side: 1.2
+  shelter: [1.0, 0.7, 0.5]   # load factor by row from the upwind edge
+
+current:                 # runs with the wind
+  speed: 0.3             # m/s
+  drag: 1.0
+  friction: 0.005
+
+water_levels: [100, 105, 110]   # elevation, m
+
+mooring:
+  lines_per_side: 2
+  anchor_distance: 40    # m, horizontal, from the array edge
+  length_factor: 1.03    # line length / straight distance at the highest level
+  bed_elevation: {north: 90, south: 85, east: 88, west: 88}
+  line_type:
+    wet_weight: 110      # N/m
+    stiffness: 5.0e7     # EA, N
+    breaking_strength: 4.6e5  # N
+
+criteria:
+  minimum_safety_factor: 2.0
+  maximum_offset: 15     # m
+
+# Time-domain case, used by "fpvsim dynamic". Wind speed, coefficients and mooring come from above.
+dynamic:
+  water_level: 110
+  wind_from_deg: 0
+  duration: 120          # s; use 3600 or more and several seeds for real peak statistics
+  ramp: 40               # s; loads grow over this time and peaks are ignored until it ends
+  time_step: 0.003       # s; confirm with --check-step
+  seed: 1
+  wind_height: 0.6       # m, centre of wind pressure above the float centre
+  turbulence_intensity: 0.12
+  turbulence_length: 150 # m
+  waves:
+    type: irregular      # or regular (then without gamma)
+    height: 0.4          # m, significant height (full height if regular)
+    period: 2.5          # s, peak period
+    from_deg: 0
+    gamma: 3.3
+  hydro:
+    method: capytaine        # wave forces, added mass and wave damping solved for all floats together
+    panels: 8                # mesh panels along each float edge
+    damping_heave: 0         # N s/m per float: viscous damping only
+    damping_surge: 100
+  connector:             # each of the two joints on every shared edge
+    stiffness: 2.0e5     # N/m
+    damping: 2000        # N s/m
+    breaking_strength: 2.0e4   # N

@@ -2,8 +2,8 @@
 
 Simulation of moored floating solar arrays, for reservoirs and lakes first.
 
-**Status:** early research code. Checked against hand calculations, MoorDyn and PyChrono, but
-not against measurements. Do not use it alone for design.
+**Status:** early research code. Checked against hand calculations, MoorDyn, PyChrono and
+OpenFAST's HydroDyn, but not against measurements. Do not use it alone for design.
 
 ## What works
 - `fpvsim static`: mooring check over wind directions and water levels. Reports line tension,
@@ -11,17 +11,27 @@ not against measurements. Do not use it alone for design.
 - `fpvsim dynamic`: time-domain motion of every float, joined by flexible connectors, with regular
   or irregular waves, gusts and MoorDyn lines. Reports peak line and connector loads, offset, tilt
   and freeboard.
+- Wave forces, added mass and wave damping for patches of floats, solved together with Capytaine, so
+  floats shelter and push each other. Set `hydro: {method: capytaine}`; see `examples/patch.yaml`.
+- `fpvsim hydro`: added mass and damping of a middle float, to use as constants for large arrays.
 - `prototypes/hinged_row.py`: a PyChrono model of one hinged row, kept as an independent reference.
 
 ## Use
     pip install -e ".[test]"
     fpvsim static examples/reservoir.yaml -o results/static.csv
     fpvsim dynamic examples/reservoir.yaml --check-step -o results/dynamic.csv
+    fpvsim dynamic examples/patch.yaml
+    fpvsim hydro examples/reservoir.yaml
     pytest
 
 The exit code is 1 if a criterion is not met. All values in the example are illustrative.
 Always use `--check-step` on a new case: it repeats the run with half the time step and shows how
 far the peaks move. 1000 floats with 24 lines run at roughly real time on one core.
+
+The first Capytaine run of a case takes minutes on one core; results are kept in `~/.cache/fpvsim`.
+Patches are limited by memory: 52 floats at the default mesh of 8 panels per float edge.
+**Mesh matters.** On thin floats a coarse mesh gives false resonances. fpvsim refuses meshes below 16
+panels per wavelength, but still repeat important cases with more panels.
 
 The reference model needs PyChrono: `conda install -c conda-forge pychrono=10`. Its tests are
 skipped without it.
@@ -41,8 +51,13 @@ Line lengths are `length_factor` times the straight distance at the highest wate
 - The bed is level around each anchor, with no seabed friction.
 
 ## Limits of the dynamic model
-- Added mass and damping are constants you supply. Floats do not shelter each other from waves,
-  so inner floats see the full wave; there is no radiation, diffraction or drift force.
+- With `method: constant`, added mass and damping are values you supply. Floats do not shelter each
+  other, so inner floats see the full wave. On `examples/patch.yaml` (80 s), constants from
+  `fpvsim hydro` gave 45% higher peak connector load and 18% higher line tension than `capytaine`.
+- With `method: capytaine`, added mass and damping are held at their values for the peak wave period.
+  For free 2.5 m floats in a 2.5 s irregular sea this changed heave by up to 11% and overstated tilt
+  by 15-65% compared with frequency-dependent values. Wave forces do vary with frequency.
+- Water forces are linear, for small waves and motions. There is no wave drift force.
 - Waves are linear and travel in one direction. Overtopping is not modelled; watch the freeboard.
 - Gusts hit the whole array at once, which overstates mooring load on large arrays.
 - Wind lift follows from pressure normal to the panel. Coefficients do not change with tilt.

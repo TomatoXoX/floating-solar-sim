@@ -1,11 +1,15 @@
-"""Command line: ``fpvsim static study.yaml`` and ``fpvsim dynamic study.yaml``."""
+"""Command line: ``fpvsim static``, ``fpvsim dynamic`` and ``fpvsim hydro``, each with a study file."""
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 
-from fpvsim.dynamic_study import history, load_dynamic_study, run_dynamic_study, summarise
-from fpvsim.study import load_study, run_study
+import numpy as np
+
+from fpvsim.dynamic_study import CACHE, build_dynamic_study, history, load_dynamic_study, run_dynamic_study, summarise
+from fpvsim.hydrodynamics import solve_waves
+from fpvsim.study import load_study, read_config, run_study
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -13,15 +17,41 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     static = commands.add_parser("static", help="mooring check over wind directions and water levels")
     dynamic = commands.add_parser("dynamic", help="time-domain simulation with waves and gusts")
+    hydro = commands.add_parser("hydro", help="added mass and damping of a middle float in a small patch, from Capytaine")
+    hydro.add_argument("study", type=Path)
+    hydro.add_argument("--patch", type=int, default=5, help="floats along each side of the patch (default 5)")
+    hydro.add_argument("--panels", type=int, default=8, help="mesh panels along each float edge (default 8)")
     for command in (static, dynamic):
         command.add_argument("study", type=Path)
         command.add_argument("-o", "--output", type=Path, help="write results to this CSV file")
     dynamic.add_argument("--check-step", action="store_true",
                          help="repeat with half the time step and report how much the peaks change")
     args = parser.parse_args(argv)
+    if args.command == "hydro":
+        return _hydro(args)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
     return _static(args) if args.command == "static" else _dynamic(args)
+
+
+def _hydro(args: argparse.Namespace) -> int:
+    cfg = read_config(args.study)
+    unused = dict(added_mass_heave=0, added_mass_surge=0, damping_heave=0, damping_surge=0)
+    study = build_dynamic_study({**cfg, "dynamic": {**cfg["dynamic"], "hydro": unused}})
+    if study.waves is None:
+        raise SystemExit("the study has no waves")
+    n = args.patch
+    patch = replace(study.base.array, columns=n, rows=n)
+    period = float(cfg["dynamic"]["waves"]["period"])
+    body = solve_waves(patch, study.waves, 2 * np.pi / period, args.panels, cache=CACHE)
+    middle = 6 * (n * n // 2)
+    print(f"Middle float of a {n} x {n} patch, wave period {period:g} s:")
+    for name, unit, matrix in (("added_mass", "kg", body.added_mass), ("damping", "N s/m", body.damping)):
+        for direction, i in (("heave", 2), ("surge", 0)):
+            print(f"  {name + '_' + direction + ':':20s}{matrix[middle + i, middle + i]:9.0f}   # {unit}")
+    print("Constants leave out sheltering between floats, so loads can come out high. Compare a patch with\n"
+          "method: capytaine before relying on them.")
+    return 0
 
 
 def _dynamic(args: argparse.Namespace) -> int:

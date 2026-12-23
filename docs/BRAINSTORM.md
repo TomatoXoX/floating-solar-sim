@@ -56,6 +56,21 @@ Lessons:
 Not covered: added mass, radiation, diffraction, irregular waves, current, wind gusts or uplift,
 2D grids, connector flexibility, float-to-float contact, comparison with experiments.
 
+## Wave force check against OpenFAST 5 (prototypes/openfast_hydrodyn_check.py)
+Free 2.5 m floats in a regular 2.5 s, 0.05 m wave. fpvsim's motion is prescribed to HydroDyn, using
+the same Capytaine coefficients, so this checks conventions, phases and coupling, not Capytaine itself.
+
+| Largest difference, as a share of the wave force | Force | Moment |
+|---|---|---|
+| One float | 4.0% | 0.9% |
+| Two floats, 1.5 m apart | 5.4% | 3.2% |
+
+Wave forces are identical. The rest comes from HydroDyn rebuilding radiation from a table that ends
+at 8.5-10 rad/s.
+
+Lesson: the panel size must suit the draft as well as the wavelength. With an 8 cm draft, false
+resonances appeared near 5.9, 7 and 8.5 rad/s for 6, 8 and 12 panels per edge.
+
 ## Hard problems
 1. **Thin floats.** Added mass can exceed the float's own mass and needs implicit handling.
 2. **Grid connections.** Rigid hinges in both directions form closed loops. Use flexible connectors.
@@ -83,6 +98,7 @@ and line tension for a moored row in waves.
 ## Milestones
 1. **Done:** Analytic checks as tests; layout model; static mooring over wind directions and water levels.
 2. **Done:** Dynamic 2D patch with flexible connectors, regular and irregular waves, gusts.
-3. Added mass and radiation from Capytaine; compare one raft with OpenFAST or SEA-Stack.
+3. **Done:** Added mass, radiation and wave forces from Capytaine; one and two rafts compared with OpenFAST.
+   Next refinement: frequency-dependent damping (memory effect) in the time simulation.
 4. Compare with published tank tests. Until this passes, results are for research only.
 5. Equivalent-raft model for whole plants, then GUI and energy yield.

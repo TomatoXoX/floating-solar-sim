@@ -59,7 +59,7 @@ dynamic:
     period: 2.5          # s, peak period
     from_deg: 0
     gamma: 3.3
-  hydro:                 # per float; placeholders until milestone 3
+  hydro:                 # per float; placeholders, get values with "fpvsim hydro"
     added_mass_heave: 2000   # kg
     added_mass_surge: 100    # kg
     damping_heave: 1500      # N s/m

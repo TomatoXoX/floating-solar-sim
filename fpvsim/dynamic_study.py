@@ -10,6 +10,7 @@ import pandas as pd
 
 from fpvsim.dynamic import Connector, Hydro, Loads, Result, simulate
 from fpvsim.environment import Waves, wind_factor
+from fpvsim.hydrodynamics import WaveBody, solve_waves
 from fpvsim.layout import LineType
 from fpvsim.loads import current_load, wind_force_per_float, wind_lift_per_float
 from fpvsim.study import Study, build_study, read_config
@@ -21,6 +22,7 @@ class DynamicStudy:
     hydro: Hydro
     connector: Connector
     waves: Waves | None
+    body: WaveBody | None
     wind_from_deg: float
     wind_height: float
     turbulence_intensity: float
@@ -30,6 +32,9 @@ class DynamicStudy:
     ramp: float
     time_step: float
     seed: int
+
+
+CACHE = Path.home() / ".cache" / "fpvsim"     # solved wave coefficients; safe to delete
 
 
 def load_dynamic_study(path: str | Path) -> DynamicStudy:
@@ -53,7 +58,17 @@ def build_dynamic_study(cfg: dict[str, Any]) -> DynamicStudy:
             waves = Waves.regular(depth=depth, **wave)
         else:
             raise ValueError(f"waves.type must be 'regular' or 'irregular', not {kind!r}")
-    return DynamicStudy(base, Hydro(**d.pop("hydro")), Connector(**d.pop("connector")), waves,
+    hydro, body = dict(d.pop("hydro")), None
+    method = hydro.pop("method", "constant")
+    if method == "capytaine":
+        if waves is None:
+            raise ValueError("hydro.method 'capytaine' needs waves")
+        panels = int(hydro.pop("panels", 8))
+        body = solve_waves(base.array, waves, 2 * np.pi / float(cfg["dynamic"]["waves"]["period"]), panels, cache=CACHE)
+        hydro |= dict(added_mass_heave=0.0, added_mass_surge=0.0)
+    elif method != "constant":
+        raise ValueError(f"hydro.method must be 'constant' or 'capytaine', not {method!r}")
+    return DynamicStudy(base, Hydro(**hydro), Connector(**d.pop("connector")), waves, body,
                         water_level=level, seed=seed, **{k: float(v) for k, v in d.items()})
 
 
@@ -68,7 +83,7 @@ def run_dynamic_study(study: DynamicStudy, time_step: float | None = None) -> Re
     loads = Loads(wind_x, wind_y, wind_lift_per_float(a, wind_y), gust, study.wind_height,
                   (current[0] / a.count, current[1] / a.count))
     return simulate(a, study.hydro, study.connector, loads, study.duration, dt, study.waves, b.lines,
-                    study.water_level, study.ramp, output_every=max(1, round(0.05 / dt)))
+                    study.water_level, study.ramp, output_every=max(1, round(0.05 / dt)), body=study.body)
 
 
 def summarise(study: DynamicStudy, r: Result) -> dict[str, float]:
