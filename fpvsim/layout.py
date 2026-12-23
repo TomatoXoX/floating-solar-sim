@@ -75,9 +75,10 @@ class LineType:
     wet_weight: float         # [N/m]
     stiffness: float          # EA [N]
     breaking_strength: float  # MBL [N]
+    diameter: float = 0.03    # volume-equivalent [m]; only used for dynamic lines
 
     def __post_init__(self) -> None:
-        if min(self.wet_weight, self.stiffness, self.breaking_strength) <= 0:
+        if min(self.wet_weight, self.stiffness, self.breaking_strength, self.diameter) <= 0:
             raise ValueError("line properties must be positive (buoyant lines are not supported)")
 
 

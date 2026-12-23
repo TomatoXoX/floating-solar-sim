@@ -41,3 +41,30 @@ mooring:
 criteria:
   minimum_safety_factor: 2.0
   maximum_offset: 15     # m
+
+# Time-domain case, used by "fpvsim dynamic". Wind speed, coefficients and mooring come from above.
+dynamic:
+  water_level: 110
+  wind_from_deg: 0
+  duration: 120          # s; use 3600 or more and several seeds for real peak statistics
+  ramp: 40               # s; loads grow over this time and peaks are ignored until it ends
+  time_step: 0.004       # s; confirm with --check-step
+  seed: 1
+  wind_height: 0.6       # m, centre of wind pressure above the float centre
+  turbulence_intensity: 0.12
+  turbulence_length: 150 # m
+  waves:
+    type: irregular      # or regular (then without gamma)
+    height: 0.4          # m, significant height (full height if regular)
+    period: 2.5          # s, peak period
+    from_deg: 0
+    gamma: 3.3
+  hydro:                 # per float; placeholders until milestone 3
+    added_mass_heave: 2000   # kg
+    added_mass_surge: 100    # kg
+    damping_heave: 1500      # N s/m
+    damping_surge: 400       # N s/m
+  connector:             # each of the two joints on every shared edge
+    stiffness: 2.0e5     # N/m
+    damping: 2000        # N s/m
+    breaking_strength: 2.0e4   # N

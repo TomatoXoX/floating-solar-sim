@@ -1,22 +1,52 @@
-"""Command line: ``fpvsim study.yaml -o results.csv``."""
+"""Command line: ``fpvsim static study.yaml`` and ``fpvsim dynamic study.yaml``."""
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
+from fpvsim.dynamic_study import history, load_dynamic_study, run_dynamic_study, summarise
 from fpvsim.study import load_study, run_study
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Static mooring study of a floating solar array")
-    parser.add_argument("study", type=Path)
-    parser.add_argument("-o", "--output", type=Path, help="write every case to this CSV file")
+    parser = argparse.ArgumentParser(description="Moored floating solar array simulation")
+    commands = parser.add_subparsers(dest="command", required=True)
+    static = commands.add_parser("static", help="mooring check over wind directions and water levels")
+    dynamic = commands.add_parser("dynamic", help="time-domain simulation with waves and gusts")
+    for command in (static, dynamic):
+        command.add_argument("study", type=Path)
+        command.add_argument("-o", "--output", type=Path, help="write results to this CSV file")
+    dynamic.add_argument("--check-step", action="store_true",
+                         help="repeat with half the time step and report how much the peaks change")
     args = parser.parse_args(argv)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+    return _static(args) if args.command == "static" else _dynamic(args)
 
+
+def _dynamic(args: argparse.Namespace) -> int:
+    study = load_dynamic_study(args.study)
+    result = run_dynamic_study(study)
+    summary = summarise(study, result)
+    if args.output:
+        history(study, result).to_csv(args.output, index=False)
+    half = summarise(study, run_dynamic_study(study, study.time_step / 2)) if args.check_step else None
+
+    print(f"{study.base.array.count} floats, {study.duration:g} s, time step {study.time_step:g} s")
+    for name, value in summary.items():
+        change = f"   ({half[name] / value - 1:+.1%} with half the step)" if half and value else ""
+        print(f"  {name:26s}{value:12.2f}{change}")
+    ok = (summary["line_safety_factor"] >= study.base.minimum_safety_factor
+          and summary["connector_safety_factor"] >= study.base.minimum_safety_factor
+          and summary["peak_offset_m"] <= study.base.maximum_offset)
+    print("pass" if ok else "FAIL: a criterion is not met")
+    return 0 if ok else 1
+
+
+def _static(args: argparse.Namespace) -> int:
     study = load_study(args.study)
     results = run_study(study)
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
         results.to_csv(args.output, index=False)
 
     a = study.array

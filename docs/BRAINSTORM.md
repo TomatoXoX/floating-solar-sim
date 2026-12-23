@@ -75,9 +75,14 @@ Not covered: added mass, radiation, diffraction, irregular waves, current, wind 
 
 First target: reservoirs and lakes.
 
+Change from option A: flexible connectors remove the rigid joints, so all floats are now advanced
+together in NumPy instead of PyChrono. This needs no conda install and handles 1000 floats at about
+real time. PyChrono stays as the independent reference; both agree within about 1% on hinge loads
+and line tension for a moored row in waves.
+
 ## Milestones
 1. **Done:** Analytic checks as tests; layout model; static mooring over wind directions and water levels.
-2. Dynamic 2D patch with flexible connectors, regular and irregular waves, gusts.
+2. **Done:** Dynamic 2D patch with flexible connectors, regular and irregular waves, gusts.
 3. Added mass and radiation from Capytaine; compare one raft with OpenFAST or SEA-Stack.
 4. Compare with published tank tests. Until this passes, results are for research only.
 5. Equivalent-raft model for whole plants, then GUI and energy yield.

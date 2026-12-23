@@ -63,6 +63,17 @@ def wind_force_per_float(array: Array, coeff: WindCoefficients, speed: float,
     return np.broadcast_to(fx[None, :], shape), np.broadcast_to(fy[:, None], shape)
 
 
+def wind_lift_per_float(array: Array, fy: np.ndarray) -> np.ndarray:
+    """Vertical wind force (up positive) that goes with the north/south force ``fy``.
+
+    Wind pressure acts at right angles to the panel, so a flatter panel gets more lift. Wind
+    from the north gets under the raised edge and lifts; wind from the south presses down.
+    """
+    if array.panel_tilt_deg == 0:
+        return np.zeros_like(fy)
+    return -fy / math.tan(math.radians(array.panel_tilt_deg))
+
+
 def wind_load(array: Array, coeff: WindCoefficients, speed: float, from_deg: float) -> np.ndarray:
     """Resultant (Fx, Fy, Mz) about the array centre."""
     return _resultant(array, *wind_force_per_float(array, coeff, speed, from_deg))

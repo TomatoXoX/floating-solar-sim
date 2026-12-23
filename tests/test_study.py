@@ -1,15 +1,17 @@
 from pathlib import Path
 
+import pytest
 import yaml
 
 from fpvsim.cli import main
-from fpvsim.study import build_study, run_study
+from fpvsim.dynamic_study import build_dynamic_study, run_dynamic_study, summarise
+from fpvsim.study import build_study, read_config, run_study
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "reservoir.yaml"
 
 
 def config():
-    cfg = yaml.safe_load(EXAMPLE.read_text())
+    cfg = read_config(EXAMPLE)
     cfg["wind"]["directions"] = [0, 60]
     cfg["water_levels"] = [100, 110]
     return cfg
@@ -33,5 +35,35 @@ def test_criteria_decide_pass_or_fail():
 def test_cli_writes_csv(tmp_path):
     study, out = tmp_path / "s.yaml", tmp_path / "out" / "r.csv"
     study.write_text(yaml.safe_dump(config()))
-    main([str(study), "-o", str(out)])
+    main(["static", str(study), "-o", str(out)])
     assert len(out.read_text().splitlines()) == 5
+
+
+def small_dynamic():
+    cfg = config()
+    cfg["array"] |= dict(columns=4, rows=3)
+    cfg["mooring"]["lines_per_side"] = 1
+    cfg["dynamic"] |= dict(duration=12, ramp=5)
+    return cfg
+
+
+def test_dynamic_study_runs_and_is_repeatable():
+    study = build_dynamic_study(small_dynamic())
+    a, b = summarise(study, run_dynamic_study(study)), summarise(study, run_dynamic_study(study))
+    assert a == b
+    assert a["peak_line_tension_N"] > 0 and a["peak_connector_load_N"] > 0
+
+
+def test_dynamic_cli(tmp_path, capsys):
+    study, out = tmp_path / "s.yaml", tmp_path / "h.csv"
+    study.write_text(yaml.safe_dump(small_dynamic()))
+    main(["dynamic", str(study), "-o", str(out)])
+    assert "peak_connector_load_N" in capsys.readouterr().out
+    assert out.read_text().startswith("time_s,")
+
+
+def test_missing_dynamic_section_is_explained():
+    cfg = config()
+    del cfg["dynamic"]
+    with pytest.raises(ValueError, match="dynamic"):
+        build_dynamic_study(cfg)

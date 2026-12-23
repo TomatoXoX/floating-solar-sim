@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from fpvsim.layout import Array, LineType, perimeter_mooring
-from fpvsim.loads import WindCoefficients, current_load, wind_force_per_float, wind_load
+from fpvsim.loads import WindCoefficients, current_load, wind_force_per_float, wind_lift_per_float, wind_load
 
 
 def make_array(**kw):
@@ -64,3 +64,12 @@ def test_perimeter_mooring_lengths_follow_high_water_and_bed():
     assert by["south-1"].length == pytest.approx(1.1 * np.hypot(30, 30))
     assert by["east-1"].fairlead == pytest.approx((5.15, -7.7 / 4))
     assert by["east-1"].anchor == pytest.approx((35.15, -7.7 / 4, 85))
+
+
+def test_north_wind_lifts_and_total_is_normal_to_the_panel():
+    a = make_array(columns=1, rows=1)    # 30 degree tilt
+    _, fy = wind_force_per_float(a, COEFF, 20, 0)
+    up = wind_lift_per_float(a, fy)
+    assert up[0, 0] > 0
+    assert np.hypot(fy, up)[0, 0] == pytest.approx(245 * 1.5 * 2.0)   # q * coefficient * full panel area
+    assert wind_lift_per_float(a, -fy)[0, 0] < 0

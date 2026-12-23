@@ -1,4 +1,4 @@
-"""Feasibility spike: 1xN hinged floats, PyChrono + MoorDyn, simplified hydro.
+"""Independent reference: 1xN hinged floats, PyChrono + MoorDyn, simplified hydro.
 Hydro = hydrostatic pressure under the local wave surface + damping. NO added mass/radiation/diffraction."""
 import sys,time,os,numpy as np, pychrono as ch, moordyn
 mode=sys.argv[1]; N=int(sys.argv[2]); T=float(sys.argv[3]); dt=float(sys.argv[4]) if len(sys.argv)>4 else .01
@@ -41,7 +41,7 @@ for it in range(n):
     p=P[:,None]+r; vc=v[:,None]+np.cross(om[:,None],r); ph=k*p[...,0]-w*t
     eta=ramp*amp*np.cos(ph); uw=ramp*amp*w*np.cos(ph); ww=ramp*amp*w*np.sin(ph)
     f=np.zeros_like(p); f[...,2]=rho*g*dA*np.clip(eta-p[...,2],0,H)-cz*(vc[...,2]-ww)
-    f[...,0]=-cxd*(vc[...,0]-uw)+ramp*Fw/25; f[...,1]=-cxd*vc[...,1]
+    f[...,0]=-cxd*(vc[...,0]-uw)+ramp*Fw/25+rho*dA*np.clip(eta-p[...,2],0,H)*ramp*amp*w*w*np.sin(ph); f[...,1]=-cxd*vc[...,1]
     F=f.sum(1); M=np.cross(r,f).sum(1)
     if moor:
         a=time.time(); x,vv=st(); fm=np.array(moordyn.Step(md,x,vv,t,dt)).reshape(4,3); tm+=time.time()-a

@@ -29,8 +29,12 @@ class Study:
     maximum_offset: float
 
 
+def read_config(path: str | Path) -> dict[str, Any]:
+    return _numbers(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+
+
 def load_study(path: str | Path) -> Study:
-    return build_study(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+    return build_study(read_config(path))
 
 
 def _numbers(value: Any) -> Any:
@@ -48,7 +52,6 @@ def _numbers(value: Any) -> Any:
 
 
 def build_study(cfg: dict[str, Any]) -> Study:
-    cfg = _numbers(cfg)
     array = Array(**cfg["array"])
     levels = [float(v) for v in cfg["water_levels"]]
     wind = dict(cfg["wind"])

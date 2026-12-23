@@ -7,10 +7,10 @@ name = "fpvsim"
 version = "0.1.0"
 description = "Simulation of moored floating solar arrays"
 requires-python = ">=3.10"
-dependencies = ["numpy", "scipy", "pandas", "pyyaml", "moorpy>=1.3"]
+dependencies = ["numpy", "scipy", "pandas", "pyyaml", "moorpy>=1.3", "moordyn>=2.7"]
 
 [project.optional-dependencies]
-test = ["pytest", "moordyn>=2.7"]
+test = ["pytest"]
 
 [project.scripts]
 fpvsim = "fpvsim.cli:main"
