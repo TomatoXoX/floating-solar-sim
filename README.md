@@ -11,6 +11,7 @@ OpenFAST's HydroDyn, but not against measurements. Do not use it alone for desig
 - `fpvsim dynamic`: time-domain motion of every float, joined by flexible connectors, with regular
   or irregular waves, gusts and MoorDyn lines. Reports peak line and connector loads, offset, tilt
   and freeboard.
+- `fpvsim view`: runs the same simulation and opens it as an interactive 3D page in your browser.
 - Wave forces, added mass and wave damping for patches of floats, solved together with Capytaine, so
   floats shelter and push each other. Set `hydro: {method: capytaine}`; see `examples/patch.yaml`.
 - `fpvsim hydro`: added mass and damping of a middle float, to use as constants for large arrays.
@@ -21,12 +22,21 @@ OpenFAST's HydroDyn, but not against measurements. Do not use it alone for desig
     fpvsim static examples/reservoir.yaml -o results/static.csv
     fpvsim dynamic examples/reservoir.yaml --check-step -o results/dynamic.csv
     fpvsim dynamic examples/patch.yaml
+    fpvsim view examples/patch.yaml
     fpvsim hydro examples/reservoir.yaml
     pytest
 
 The exit code is 1 if a criterion is not met. All values in the example are illustrative.
 Always use `--check-step` on a new case: it repeats the run with half the time step and shows how
 far the peaks move. 1000 floats with 24 lines run at roughly real time on one core.
+
+### Viewing a simulation
+`fpvsim view study.yaml` writes one file, `results/<study>.html`, and opens it. It needs no other
+software or internet, so you can send it to others. Press Play, drag to turn, scroll to zoom, click a
+float for its numbers, and click the chart to move in time. "Go to worst moment" jumps to the peak of
+the charted load. Use `--duration 60` for a shorter run and `--no-open` to only write the file.
+The water shows the incoming waves only, not how the floats disturb them. 1000 floats for 60 s give
+about 14 MB.
 
 The first Capytaine run of a case takes minutes on one core; results are kept in `~/.cache/fpvsim`.
 Patches are limited by memory: 52 floats at the default mesh of 8 panels per float edge.

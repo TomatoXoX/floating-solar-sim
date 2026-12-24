@@ -64,6 +64,17 @@ class Loads:
 
 
 @dataclass(frozen=True)
+class Track:
+    """Motion of every float and line, for the viewer."""
+
+    time: np.ndarray
+    position: np.ndarray             # (time, rows, columns, 3) float centre [m]
+    rotation: np.ndarray             # (time, rows, columns, 4) quaternion w, x, y, z
+    connector: np.ndarray            # (time, rows, columns) largest load on the float's joints [N]
+    lines: np.ndarray                # (time, lines, nodes, 3) [m]
+
+
+@dataclass(frozen=True)
 class Result:
     time: np.ndarray
     offset: np.ndarray               # mean array displacement (time, 2) [m]
@@ -75,6 +86,7 @@ class Result:
     connector_peak_x: np.ndarray     # peak after ramp, joints between columns (rows, columns - 1)
     connector_peak_y: np.ndarray     # peak after ramp, joints between rows (rows - 1, columns)
     tilt_peak: np.ndarray            # (rows, columns) [deg]
+    track: Track | None = None
 
 
 def _rotation(q: np.ndarray) -> np.ndarray:
@@ -94,11 +106,11 @@ def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 def simulate(array: Array, hydro: Hydro, connector: Connector, loads: Loads, duration: float, dt: float,
              waves: Waves | None = None, lines: Sequence[Line] = (), water_level: float = 0.0,
              ramp: float = 20.0, initial_heave: float = 0.0, output_every: int = 5,
-             body: WaveBody | None = None) -> Result:
+             body: WaveBody | None = None, track_every: int = 0) -> Result:
     """Integrate from rest. Loads grow from zero over ``ramp`` seconds; peaks are taken after that.
 
     With ``body``, wave forces, added mass and wave damping come from it, including the
-    interaction between floats. Buoyancy still follows each float's actual position.
+    interaction between floats. Buoyancy still follows each float's actual position. ``track_every`` > 0 also records all floats and lines every so many steps.
     """
     steps = int(round(duration / dt))
     if steps < 1 or not 0 <= ramp < duration:
@@ -149,6 +161,7 @@ def simulate(array: Array, hydro: Hydro, connector: Connector, loads: Loads, dur
     push = body.excitation_for(waves, array)[0] if body is not None and waves is not None else None
 
     log: list[tuple] = []
+    track: list[tuple] = []
     peak_x = np.zeros((array.rows, max(array.columns - 1, 0)))
     peak_y = np.zeros((max(array.rows - 1, 0), array.columns))
     peak_tilt = np.zeros(shape)
@@ -215,6 +228,10 @@ def simulate(array: Array, hydro: Hydro, connector: Connector, loads: Loads, dur
                 np.add.at(force, (row, col), line_force)
                 np.add.at(moment, (row, col), _cross(fr, line_force))
 
+            if track_every and i % track_every == 0:
+                nodes = mooring.nodes() if mooring else np.zeros((0, 2, 3))
+                track.append((t, pos.astype("f4"), quat.astype("f4"), _per_float(fx, fy, shape), nodes))
+
             if t >= ramp or i % output_every == 0:
                 tilt = np.degrees(np.arccos(np.clip(rot[..., 2, 2], -1, 1)))
                 if t >= ramp:
@@ -248,7 +265,22 @@ def simulate(array: Array, hydro: Hydro, connector: Connector, loads: Loads, dur
             mooring.close()
 
     a = np.array(log)
-    return Result(a[:, 0], a[:, 1:3], a[:, 8:], a[:, 3], a[:, 4], a[:, 5], a[:, 6:8], peak_x, peak_y, peak_tilt)
+    return Result(a[:, 0], a[:, 1:3], a[:, 8:], a[:, 3], a[:, 4], a[:, 5], a[:, 6:8], peak_x, peak_y, peak_tilt,
+                  Track(*(np.array(c) for c in zip(*track))) if track else None)
+
+
+def _per_float(fx: np.ndarray, fy: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+    """Largest load among the joints touching each float, from loads between columns and between rows."""
+    out = np.zeros(shape, "f4")
+    if fx.size:
+        x = fx if fx.ndim == 2 else fx.max(-1)
+        np.maximum(out[:, :-1], x, out=out[:, :-1])
+        np.maximum(out[:, 1:], x, out=out[:, 1:])
+    if fy.size:
+        y = fy if fy.ndim == 2 else fy.max(-1)
+        np.maximum(out[:-1], y, out=out[:-1])
+        np.maximum(out[1:], y, out=out[1:])
+    return out
 
 
 def _join(c: Connector, ra, rb, pos, vel, spin, force, moment, axis: int) -> np.ndarray:

@@ -17,3 +17,6 @@ fpvsim = "fpvsim.cli:main"
 
 [tool.setuptools]
 packages = ["fpvsim"]
+
+[tool.setuptools.package-data]
+fpvsim = ["web/*"]

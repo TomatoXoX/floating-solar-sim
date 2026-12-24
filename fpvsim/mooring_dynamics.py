@@ -73,6 +73,15 @@ class MoorDynLines:
             out[index] = np.reshape(f, (-1, 3))
         return out
 
+    def nodes(self) -> np.ndarray:
+        """Shape of every line from anchor to fairlead, (lines, nodes, 3)."""
+        out: dict[int, list] = {}
+        for system, index in self._systems:
+            for j, i in enumerate(index):
+                line = self._md.GetLine(system, j + 1)
+                out[i] = [self._md.GetLineNodePos(line, n) for n in range(self._md.GetLineNumberNodes(line))]
+        return np.array([out[i] for i in range(len(out))], "f4")
+
     def close(self) -> None:
         for system, _ in self._systems:
             self._md.Close(system)

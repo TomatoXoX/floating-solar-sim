@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@TITLE@</title>
+<style>
+:root{color-scheme:light;--surface:#fff;--page:#f9f9f9;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--series:#257de0;--critical:#dc3c3d;--sky:#e8eef2}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--surface:#191919;--page:#0b0b0b;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--series:#338ced;--sky:#10171c}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--page);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+header,footer{background:var(--surface);padding:8px 16px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+header{border-bottom:1px solid var(--grid)} footer{border-top:1px solid var(--grid);padding-bottom:12px}
+h1{font-size:16px;margin:0;font-weight:600} .sub{color:var(--ink2)}
+label{display:inline-flex;gap:6px;align-items:center;color:var(--ink2);white-space:nowrap}
+select,button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--grid);border-radius:6px;padding:5px 10px;min-height:32px}
+button{cursor:pointer} button:hover,select:hover{border-color:var(--ink2)}
+button:focus-visible,select:focus-visible,input:focus-visible,#chart:focus-visible,canvas:focus-visible{outline:2px solid var(--series);outline-offset:2px}
+#play{background:var(--series);color:#fff;border-color:transparent;min-width:76px;font-weight:600}
+#stage{flex:1;position:relative;min-height:220px;overflow:hidden;background:var(--sky)}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.card{position:absolute;background:color-mix(in srgb,var(--surface) 92%,transparent);border-radius:8px;padding:10px 12px}
+#legend{left:12px;bottom:12px;max-width:min(260px,calc(100% - 24px))} #legend .bar{height:10px;border-radius:3px;margin:6px 0 2px}
+#legend .ends{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums} #legend p{margin:6px 0 0;color:var(--ink2);font-size:12px}
+#compass{right:12px;top:12px;text-align:center;font-size:12px;color:var(--ink2);padding:8px}
+#detail{left:12px;top:12px;max-width:260px} #detail[hidden]{display:none} #detail h2{font-size:14px;margin:0 28px 6px 0}
+#detail button{position:absolute;right:6px;top:4px;border:0;background:none;padding:2px 8px;font-size:18px;min-height:0}
+dl{display:grid;grid-template-columns:auto auto;gap:2px 14px;margin:0} dt{color:var(--ink2)} dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#clock{font-variant-numeric:tabular-nums;min-width:118px}
+#now{margin-left:auto;font-variant-numeric:tabular-nums} #now b{font-size:16px} #now .bad{color:var(--critical)}
+#plot{flex-basis:100%;position:relative;height:120px} #chart{width:100%;height:100%;display:block;cursor:crosshair}
+#chart text{fill:var(--ink2);paint-order:stroke;stroke:var(--surface);stroke-width:3px;font-size:12px;font-variant-numeric:tabular-nums}
+#tip{position:absolute;pointer-events:none;top:0;background:var(--surface);border:1px solid var(--grid);border-radius:6px;padding:4px 8px;white-space:nowrap}
+#tip b{display:block}
+#fail{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center} #fail[hidden],#tip[hidden]{display:none}
+@media (max-width:700px){#plot{height:90px} #now{margin-left:0} header .sub,#lnote{display:none} #detail{max-width:230px} #stage:has(#detail:not([hidden])) #compass{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1><span class="sub" id="about"></span>
+  <label>Camera <select id="camera"><option value="array">Whole array</option><option value="anchors">With anchors</option><option value="top">From above</option><option value="low">At water level</option><option value="close">Close-up</option></select></label>
+  <label>Colour floats by <select id="colour"><option value="connector">Connector load now</option><option value="peak">Peak connector load</option><option value="tilt">Tilt now</option><option value="tiltpeak">Peak tilt</option></select></label>
+  <label title="Enlarges up-down motion and tilt of the floats and waves. Numbers are not affected.">Enlarge motion <select id="scale"><option value="1">Off</option><option value="2">2×</option><option value="4">4×</option></select></label>
+  <label><input type="checkbox" id="water" checked> Water</label>
+</header>
+<main id="stage">
+  <div id="fail" hidden>This page needs WebGL, which this browser has turned off. Try a current version of Chrome, Edge, Firefox or Safari.</div>
+  <div class="card" id="compass"><svg width="104" height="104" viewBox="-52 -52 104 104" role="img" aria-label="Compass"></svg><div id="wind"></div></div>
+  <div class="card" id="legend"><div id="ltitle"></div><div class="bar"></div><div class="ends"><span id="lmin"></span><span id="lmax"></span></div><p id="lnote"></p></div>
+  <div class="card" id="detail" hidden><button aria-label="Close" id="close">×</button><h2></h2><dl></dl></div>
+</main>
+<footer>
+  <button id="play">Play</button>
+  <label>Speed <select id="speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option></select></label>
+  <span id="clock"></span>
+  <label>Chart <select id="metric"></select></label>
+  <button id="worst">Go to worst moment</button>
+  <span id="now"></span>
+  <div id="plot"><svg id="chart" tabindex="0" role="slider" aria-label="Time"></svg><div id="tip" hidden></div></div>
+</footer>
+<script id="data" type="application/json">@DATA@</script>
+<script>@THREE@</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const $ = id => document.getElementById(id);
+const bytes = p => { const s = atob(p.data), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Int16Array(u.buffer); };
+const N = D.home.length, F = D.frames.length, L = D.lines.names.length, NODES = D.lines.nodes;
+const poses = bytes(D.floats), PS = D.floats.scale, nodes = bytes(D.lines), NS = D.lines.scale;
+const H = D.history, tens = bytes(H.tension), END = D.frames[F - 1];
+const fmtN = v => v >= 1e5 ? (v / 1000).toFixed(0) + " kN" : v >= 1000 ? (v / 1000).toFixed(1) + " kN" : v.toFixed(0) + " N";
+const RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"].map(c => new THREE.Color(c));
+const CRITICAL = new THREE.Color("#dc3c3d");
+
+// ---- What can be charted. "worst" picks the governing moment after the ramp.
+const maxTension = H.time.map((_, i) => { let m = 0; for (let j = 0; j < L; j++) m = Math.max(m, tens[i * L + j] * H.tension.scale[j]); return m; });
+const METRICS = {
+  connector: { name: "Largest connector load", v: H.connector, f: fmtN, limit: D.connector_strength && D.connector_strength / D.required },
+  tension: { name: "Largest line tension", v: maxTension, f: fmtN, limit: L ? Math.min(...D.lines.strength) / D.required : null },
+  tilt: { name: "Largest tilt", v: H.tilt, f: v => v.toFixed(1) + "°" },
+  offset: { name: "Array offset", v: H.offset, f: v => v.toFixed(2) + " m", limit: D.max_offset },
+  freeboard: { name: "Lowest deck height above water", v: H.freeboard, f: v => v.toFixed(2) + " m", low: true, limit: 0 },
+};
+if (!L) delete METRICS.tension;
+if (N === 1) delete METRICS.connector;
+for (const [k, m] of Object.entries(METRICS)) $("metric").add(new Option(m.name, k));
+
+const state = { t: 0, playing: false, metric: METRICS[$("metric").value], picked: -1 };
+$("title").textContent = D.name;
+$("about").textContent = `${D.columns} × ${D.rows} floats, ${L} mooring lines, ${END.toFixed(0)} s`;
+$("wind").textContent = `Wind ${D.wind_speed} m/s`;
+
+// ---- Scene. x = east, y = north, z = up, metres.
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false }); }
+catch (e) { $("fail").hidden = false; throw e; }
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+$("stage").prepend(renderer.domElement);
+const canvas = renderer.domElement;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.3, 5000);
+cam.up.set(0, 0, 1);
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const sky = () => { scene.background = new THREE.Color(dark.matches ? "#10171c" : "#e8eef2"); };
+sky(); dark.addEventListener("change", sky);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8899a6, 2.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(-40, -90, 120); scene.add(sun);
+
+const [lx, ly, lz] = D.size;
+const bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(lx, ly, lz), new THREE.MeshLambertMaterial(), N);
+const pw = lx * 0.92, pl = Math.min(D.panel_area / pw, ly * 0.98 / Math.cos(D.panel_tilt));
+const panel = new THREE.BoxGeometry(pw, pl, 0.05); panel.rotateX(D.panel_tilt);
+panel.translate(0, 0, lz / 2 + pl / 2 * Math.sin(D.panel_tilt) + 0.08);
+const panels = new THREE.InstancedMesh(panel, new THREE.MeshPhongMaterial({ color: 0x1c2733, shininess: 40, specular: 0x182028 }), N);
+bodies.frustumCulled = panels.frustumCulled = false;
+scene.add(bodies, panels);
+const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(lx * 1.03, ly * 1.03, lz * 1.3)), new THREE.LineBasicMaterial({ color: 0xf47230 }));
+outline.visible = false; scene.add(outline);
+
+const width = Math.max(D.columns * lx, 1), height = Math.max(D.rows * ly, 1), span = Math.hypot(width, height);
+let reach = [width / 2, height / 2];
+for (let i = 0; i < L * NODES; i++) reach = [Math.max(reach[0], Math.abs(nodes[3 * i] * NS[0])), Math.max(reach[1], Math.abs(nodes[3 * i + 1] * NS[1]))];
+const thick = Math.max(0.06, Math.hypot(...reach) / 900), SEG = Math.max(NODES - 1, 0);
+const tube = new THREE.CylinderGeometry(1, 1, 1, 6); tube.rotateX(Math.PI / 2);
+const ropes = new THREE.InstancedMesh(tube, new THREE.MeshLambertMaterial(), Math.max(L * SEG, 1));
+ropes.count = L * SEG; ropes.frustumCulled = false; scene.add(ropes);
+const anchor = new THREE.BoxGeometry(1, 1, 1).scale(span / 90 + .4, span / 90 + .4, span / 90 + .4);
+for (let j = 0; j < L; j++) { const m = new THREE.Mesh(anchor, new THREE.MeshLambertMaterial({ color: 0x6b5b4b })); m.position.set(...[0, 1, 2].map(c => nodes[3 * j * NODES + c] * NS[c])); scene.add(m); }
+
+// ---- Water: the same incident wave components as the simulation, summed on the graphics card.
+const wx = 2 * (reach[0] + 8), wy = 2 * (reach[1] + 8), cell = Math.max(0.5, Math.sqrt(wx * wy / 60000));
+const W = D.waves, waves = W ? W.k.map((k, i) => [W.amplitude[i], k, W.omega[i], W.phase[i]]).filter(w => 2 * Math.PI / w[1] > 3 * cell).slice(0, 100) : [];
+const waterMaterial = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  uniforms: { t: { value: 0 }, gain: { value: 0 }, w: { value: waves.map(w => new THREE.Vector4(...w)) }, dir: { value: new THREE.Vector2(...(W ? W.direction : [1, 0])) }, sun: { value: sun.position.clone().normalize() } },
+  vertexShader: `uniform float t, gain; uniform vec2 dir; ${waves.length ? `uniform vec4 w[${waves.length}];` : ""} varying vec3 n; varying vec3 p;
+    void main() { float s = dot(position.xy, dir), e = 0., d = 0.;
+      ${waves.length ? `for (int i = 0; i < ${waves.length}; i++) { float a = w[i].y * s - w[i].z * t + w[i].w; e += w[i].x * cos(a); d -= w[i].x * w[i].y * sin(a); }` : ""}
+      p = vec3(position.xy, e * gain); n = normalize(vec3(-d * gain * dir, 1.)); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
+  fragmentShader: `uniform vec3 sun; varying vec3 n; varying vec3 p;
+    void main() { vec3 v = normalize(cameraPosition - p), m = normalize(n); float f = pow(1. - abs(dot(m, v)), 3.), spec = pow(max(dot(reflect(-sun, m), v), 0.), 60.);
+      vec3 c = mix(vec3(.16, .40, .47), vec3(.62, .76, .80), f) * (.62 + .5 * max(dot(m, sun), 0.)); gl_FragColor = vec4(c + spec * .35, mix(.72, .92, f)); }`,
+});
+const water = new THREE.Mesh(new THREE.PlaneGeometry(wx, wy, Math.ceil(wx / cell), Math.ceil(wy / cell)), waterMaterial);
+water.frustumCulled = false; water.renderOrder = 2; scene.add(water);
+
+// ---- Camera: drag to turn, right-drag or two fingers to move, wheel or pinch to zoom.
+const view = { target: new THREE.Vector3(), az: 0, el: 0, dist: 1 };
+function preset(name) {
+  const a = Math.max(0.5, cam.aspect), fit = Math.max(reach[1] * 2, reach[0] * 2 / a) / (2 * Math.tan(cam.fov * Math.PI / 360));
+  view.target.set(0, 0, 0);
+  if (name === "top") Object.assign(view, { az: 0, el: Math.PI / 2 - 0.001, dist: fit * 1.12 });
+  else if (name === "low") Object.assign(view, { az: -0.5, el: 0.05, dist: Math.max(14, span * 1.1) });
+  else if (name === "close") { view.target.set(-width / 2 + 5, -height / 2 + 5, 0); Object.assign(view, { az: -0.6, el: 0.3, dist: 20 }); }
+  else if (name === "anchors") Object.assign(view, { az: -0.55, el: 0.7, dist: fit * 1.3 });
+  else Object.assign(view, { az: -0.55, el: 0.5, dist: 6 + span * 1.45 / Math.min(1, a / 1.3) });
+}
+function placeCamera() {
+  const c = Math.cos(view.el);
+  cam.position.set(view.target.x + view.dist * c * Math.sin(view.az), view.target.y - view.dist * c * Math.cos(view.az), view.target.z + view.dist * Math.sin(view.el));
+  cam.up.set(-Math.sin(view.az) * Math.sin(view.el), Math.cos(view.az) * Math.sin(view.el), c);
+  cam.lookAt(view.target);
+}
+const fingers = new Map(); let moved = 0, pinch = 0;
+function pan(dx, dy) {
+  const s = 2 * view.dist * Math.tan(cam.fov * Math.PI / 360) / canvas.clientHeight, sa = Math.sin(view.az), ca = Math.cos(view.az);
+  view.target.x += -dx * s * ca - dy * s * sa * 1; view.target.y += -dx * s * sa + dy * s * ca;
+}
+canvas.tabIndex = 0; canvas.setAttribute("aria-label", "3D view. Drag to turn, scroll to zoom.");
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 1) moved = 0; pinch = 0; });
+canvas.addEventListener("pointermove", e => {
+  const p = fingers.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p[0], dy = e.clientY - p[1]; moved += Math.abs(dx) + Math.abs(dy);
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size === 2) {
+    const [a, b] = [...fingers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (pinch) zoom(pinch / d); pinch = d; pan(dx / 2, dy / 2);
+  } else if (e.buttons & 2 || e.shiftKey) pan(dx, dy);
+  else { view.az -= dx * 0.006; view.el = Math.min(Math.PI / 2 - 0.001, Math.max(-0.4, view.el + dy * 0.006)); }
+  draw();
+});
+const release = e => { const one = fingers.size === 1; fingers.delete(e.pointerId); pinch = 0; if (e.type === "pointerup" && one && moved < 5) pick(e); };
+canvas.addEventListener("pointerup", release); canvas.addEventListener("pointercancel", release);
+const zoom = f => { view.dist = Math.min(span * 12 + 100, Math.max(3, view.dist * f)); };
+canvas.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.0025)); draw(); }, { passive: false });
+function pick(e) {
+  const r = canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam);
+  bodies.boundingSphere = panels.boundingSphere = null;
+  const hit = ray.intersectObjects([bodies, panels])[0];
+  state.picked = hit ? hit.instanceId : -1; draw();
+}
+
+// ---- One moment in time
+const now = { load: new Float32Array(N), tilt: new Float32Array(N), z: new Float32Array(N), dx: new Float32Array(N), dy: new Float32Array(N) };
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1), A = new THREE.Vector3(), B = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1), C = new THREE.Color();
+const SCALES = {
+  connector: { title: "Connector load now", v: () => now.load, max: Math.max(...D.connector_peak) || 1, f: fmtN, note: "Largest load on the float's joints." },
+  peak: { title: "Peak connector load", v: () => D.connector_peak, max: Math.max(...D.connector_peak) || 1, f: fmtN, note: "Highest over the run, after the ramp." },
+  tilt: { title: "Tilt now", v: () => now.tilt, max: Math.max(...D.tilt_peak) || 1, f: v => v.toFixed(1) + "°", note: "" },
+  tiltpeak: { title: "Peak tilt", v: () => D.tilt_peak, max: Math.max(...D.tilt_peak) || 1, f: v => v.toFixed(1) + "°", note: "Highest over the run, after the ramp." },
+};
+const at = (arr, t) => { const dt = H.time[1] - H.time[0], x = Math.min(H.time.length - 1, Math.max(0, t / dt)), i = Math.floor(x), f = x - i; return f ? arr(i) * (1 - f) + arr(i + 1) * f : arr(i); };
+function pose() {
+  const gain = +$("scale").value, x = Math.min(F - 1, state.t / (F > 1 ? D.frames[1] : 1)), i = Math.floor(x), g = i + 1 < F ? i + 1 : i, f = x - i;
+  const get = (n, c) => (poses[(i * N + n) * 7 + c] * (1 - f) + poses[(g * N + n) * 7 + c] * f) * PS[c];
+  for (let n = 0; n < N; n++) {
+    const h = D.home[n], dz = get(n, 2);
+    now.dx[n] = get(n, 0); now.dy[n] = get(n, 1); now.z[n] = dz; now.load[n] = get(n, 6);
+    const a = get(n, 3), b = get(n, 4), c = get(n, 5);
+    now.tilt[n] = Math.acos(Math.min(1, Math.max(-1, 1 - 2 * (a * a + b * b)))) * 180 / Math.PI;
+    Q.set(a * gain, b * gain, c, Math.sqrt(Math.max(0, 1 - a * a - b * b - c * c))).normalize();
+    P.set(h[0] + now.dx[n], h[1] + now.dy[n], h[2] + dz * gain); M.compose(P, Q, ONE);
+    bodies.setMatrixAt(n, M); panels.setMatrixAt(n, M);
+    if (n === state.picked) { outline.position.copy(P); outline.quaternion.copy(Q); }
+  }
+  bodies.instanceMatrix.needsUpdate = panels.instanceMatrix.needsUpdate = true;
+  outline.visible = state.picked >= 0;
+  const s = SCALES[$("colour").value], v = s.v();
+  for (let n = 0; n < N; n++) {
+    const y = Math.min(1, v[n] / s.max) * (RAMP.length - 1), j = Math.min(RAMP.length - 2, Math.floor(y));
+    bodies.setColorAt(n, C.copy(RAMP[j]).lerp(RAMP[j + 1], y - j));
+  }
+  bodies.instanceColor.needsUpdate = true;
+  const node = (j, k, c) => (nodes[((i * L + j) * NODES + k) * 3 + c] * (1 - f) + nodes[((g * L + j) * NODES + k) * 3 + c] * f) * NS[c];
+  for (let j = 0; j < L; j++) {
+    const T = at(q => tens[q * L + j] * H.tension.scale[j], state.t), bad = T > D.lines.strength[j] / D.required;
+    for (let k = 0; k < SEG; k++) {
+      A.set(node(j, k, 0), node(j, k, 1), node(j, k, 2)); B.set(node(j, k + 1, 0), node(j, k + 1, 1), node(j, k + 1, 2));
+      P.addVectors(A, B).multiplyScalar(.5); B.sub(A); const len = B.length();
+      Q.setFromUnitVectors(Z, B.normalize()); M.compose(P, Q, A.set(thick * (bad ? 1.8 : 1), thick * (bad ? 1.8 : 1), len));
+      ropes.setMatrixAt(j * SEG + k, M); ropes.setColorAt(j * SEG + k, bad ? CRITICAL : C.set(0xc9a24b));
+    }
+  }
+  if (L) { ropes.instanceMatrix.needsUpdate = true; ropes.instanceColor.needsUpdate = true; }
+  waterMaterial.uniforms.t.value = state.t;
+  waterMaterial.uniforms.gain.value = gain * (D.ramp > 0 ? Math.min(1, state.t / D.ramp) : 1);
+}
+
+// ---- Labels
+function readouts() {
+  $("clock").textContent = `${state.t.toFixed(1)} / ${END.toFixed(0)} s`;
+  const m = state.metric, v = at(i => m.v[i], state.t), bad = m.limit != null && (m.low ? v < m.limit : v > m.limit);
+  $("now").replaceChildren(); const b = document.createElement("b"); b.textContent = m.f(v); $("now").append(b, " now");
+  if (bad) { const w = document.createElement("span"); w.className = "bad"; w.textContent = " ⚠ beyond the limit"; $("now").append(w); }
+  const d = $("detail"), n = state.picked; d.hidden = n < 0;
+  if (n >= 0) {
+    d.querySelector("h2").textContent = `Float: column ${n % D.columns + 1} from west, row ${Math.floor(n / D.columns) + 1} from south`;
+    const rows = [["Tilt", now.tilt[n].toFixed(1) + "°"], ["Peak tilt", D.tilt_peak[n].toFixed(1) + "°"], ["Connector load", fmtN(now.load[n])], ["Peak connector load", fmtN(D.connector_peak[n])], ["Up or down", now.z[n].toFixed(2) + " m"], ["Moved east", now.dx[n].toFixed(2) + " m"], ["Moved north", now.dy[n].toFixed(2) + " m"]];
+    d.querySelector("dl").replaceChildren(...rows.flatMap(([k, t]) => { const a = document.createElement("dt"), c = document.createElement("dd"); a.textContent = k; c.textContent = t; return [a, c]; }));
+  }
+}
+function legend() {
+  const s = SCALES[$("colour").value];
+  $("ltitle").textContent = s.title; $("lmin").textContent = s.f(0); $("lmax").textContent = s.f(s.max);
+  $("legend").querySelector(".bar").style.background = `linear-gradient(90deg,${RAMP.map(c => "#" + c.getHexString()).join()})`;
+  $("lnote").textContent = [s.note, L ? "Mooring lines turn red and thicker when below the required safety factor." : "", W ? "Water shows the incoming waves only." : ""].filter(Boolean).join(" ");
+}
+const NSVG = "http://www.w3.org/2000/svg";
+const el = (tag, attrs, text) => { const e = document.createElementNS(NSVG, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+function compass() {
+  const svg = $("compass").firstElementChild, turn = view.az * 180 / Math.PI;     // screen up is the direction looked at
+  const g = el("g", { transform: `rotate(${turn})` });
+  g.append(el("circle", { r: 36, fill: "none", stroke: "var(--grid)", "stroke-width": 1.5 }));
+  const label = (deg, r, text, fill) => { const a = deg * Math.PI / 180, x = r * Math.sin(a), y = -r * Math.cos(a); g.append(el("text", { x, y, transform: `rotate(${-turn} ${x} ${y})`, "text-anchor": "middle", "dominant-baseline": "central", "font-size": 12, fill }, text)); };
+  label(0, 45, "N", "var(--ink)");
+  const arrow = (deg, colour, off) => g.append(el("path", { d: `M${off} -30V24M${off - 6} 15L${off} 26L${off + 6} 15`, transform: `rotate(${deg})`, stroke: colour, "stroke-width": 2.5, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  arrow(D.wind_from, "var(--ink)", W ? -9 : 0);
+  if (W) arrow(Math.atan2(W.direction[0], W.direction[1]) * 180 / Math.PI + 180, "var(--series)", 9);
+  svg.replaceChildren(g);
+}
+if (W) { const w = $("wind"); w.replaceChildren(); for (const [c, t] of [["var(--ink)", `Wind ${D.wind_speed} m/s`], ["var(--series)", "Waves"]]) { const r = document.createElement("div"), k = document.createElement("span"); k.style.cssText = `display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:${c}`; r.append(k, t); w.append(r); } }
+
+// ---- Timeline chart
+const plot = { l: 64, r: 12, t: 8, b: 20 };
+function niceMax(v) { const p = 10 ** Math.floor(Math.log10(v)); for (const m of [1, 1.5, 2, 3, 4, 5, 6, 8, 10]) if (v <= m * p * 1.0001) return m * p; return v; }
+function chart() {
+  const svg = $("chart"), w = svg.clientWidth, h = svg.clientHeight, m = state.metric; svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  let hi = -Infinity, lo = 0; for (const v of m.v) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
+  if (m.limit && m.limit < hi * 1.5) hi = Math.max(hi, m.limit * 1.02);
+  hi = niceMax(Math.max(hi, 1e-6)); if (lo < 0) lo = -niceMax(-lo);
+  plot.x = t => plot.l + t / END * (w - plot.l - plot.r); plot.y = v => plot.t + (hi - v) / (hi - lo) * (h - plot.t - plot.b);
+  plot.time = px => Math.min(END, Math.max(0, (px - plot.l) / (w - plot.l - plot.r) * END));
+  const out = [];
+  if (D.ramp > 0 && D.ramp < END) out.push(el("rect", { x: plot.x(0), y: plot.t, width: plot.x(D.ramp) - plot.x(0), height: h - plot.t - plot.b, fill: "var(--page)" }), el("text", { x: plot.x(0) + 8, y: plot.t + 12 }, "Loads building up"));
+  for (const v of lo < 0 ? [lo, 0, hi] : [0, hi / 2, hi]) out.push(el("line", { x1: plot.l, x2: w - plot.r, y1: plot.y(v), y2: plot.y(v), stroke: "var(--grid)" }), el("text", { x: plot.l - 8, y: plot.y(v) + 4, "text-anchor": "end" }, m.f(v)));
+  const step = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600].find(s => END / s <= Math.max(3, w / 90)) || 1200;
+  for (let t = 0; t <= END + 1e-6; t += step) out.push(el("text", { x: plot.x(t), y: h - 4, "text-anchor": "middle" }, t + (t ? "" : " s")));
+  if (m.limit != null && m.limit <= hi && m.limit >= lo && m.limit !== 0) out.push(el("line", { x1: plot.l, x2: w - plot.r, y1: plot.y(m.limit), y2: plot.y(m.limit), stroke: "var(--critical)", "stroke-width": 1.5 }), el("text", { x: w - plot.r, y: plot.y(m.limit) - 4 < 14 ? plot.y(m.limit) + 14 : plot.y(m.limit) - 4, "text-anchor": "end" }, "Limit " + m.f(m.limit)));
+  const cols = Math.max(1, Math.floor(w - plot.l - plot.r)), size = m.v.length / cols; let d = "";
+  if (size < 2) m.v.forEach((v, i) => { d += (i ? "L" : "M") + plot.x(H.time[i]).toFixed(1) + " " + plot.y(v).toFixed(1); });
+  else for (let c = 0; c < cols; c++) { let a = Infinity, b = -Infinity; for (let i = Math.floor(c * size); i < (c + 1) * size && i < m.v.length; i++) { a = Math.min(a, m.v[i]); b = Math.max(b, m.v[i]); } d += (c ? "L" : "M") + (plot.l + c) + " " + plot.y(a).toFixed(1) + "L" + (plot.l + c) + " " + plot.y(b).toFixed(1); }
+  out.push(el("path", { d, fill: "none", stroke: "var(--series)", "stroke-width": size < 2 ? 2 : 1.5, "stroke-linejoin": "round" }));
+  plot.hover = el("line", { y1: plot.t, y2: h - plot.b, stroke: "var(--ink2)", visibility: "hidden" });
+  plot.head = el("line", { y1: plot.t, y2: h - plot.b, stroke: "var(--ink)", "stroke-width": 2 });
+  svg.replaceChildren(...out, plot.hover, plot.head);
+  svg.setAttribute("aria-valuemin", 0); svg.setAttribute("aria-valuemax", END); playhead();
+}
+function playhead() { const x = plot.x(state.t); plot.head.setAttribute("x1", x); plot.head.setAttribute("x2", x); $("chart").setAttribute("aria-valuenow", state.t.toFixed(1)); }
+const svgX = e => e.clientX - $("chart").getBoundingClientRect().left;
+let scrub = false;
+$("chart").addEventListener("pointerdown", e => { scrub = true; $("chart").setPointerCapture(e.pointerId); seek(plot.time(svgX(e))); });
+$("chart").addEventListener("pointermove", e => {
+  const t = plot.time(svgX(e)), x = plot.x(t), tip = $("tip"); if (scrub) seek(t);
+  plot.hover.setAttribute("x1", x); plot.hover.setAttribute("x2", x); plot.hover.setAttribute("visibility", "visible");
+  const b = document.createElement("b"); b.textContent = state.metric.f(at(i => state.metric.v[i], t)); tip.replaceChildren(b, t.toFixed(1) + " s"); tip.hidden = false;
+  tip.style.left = Math.min(x + 10, $("plot").clientWidth - tip.offsetWidth) + "px";
+});
+$("chart").addEventListener("pointerup", () => { scrub = false; }); $("chart").addEventListener("pointercancel", () => { scrub = false; });
+$("chart").addEventListener("pointerleave", () => { $("tip").hidden = true; plot.hover.setAttribute("visibility", "hidden"); });
+
+// ---- Controls
+function seek(t) { state.t = Math.min(END, Math.max(0, t)); draw(); }
+function play(on) { state.playing = on; $("play").textContent = on ? "Pause" : "Play"; if (on) { if (state.t >= END) state.t = 0; last = performance.now(); requestAnimationFrame(tick); } }
+function worst() {
+  const m = state.metric; let best = -1; const from = H.time.findIndex(t => t >= D.ramp);
+  for (let i = Math.max(0, from); i < m.v.length; i++) if (best < 0 || (m.low ? m.v[i] < m.v[best] : m.v[i] > m.v[best])) best = i;
+  play(false); state.t = Math.min(END, H.time[best]); pose();
+  const key = $("metric").value, values = key === "connector" ? now.load : key === "tilt" ? now.tilt : null;
+  if (values) { state.picked = values.indexOf(Math.max(...values)); if (key !== $("colour").value) { $("colour").value = key; legend(); } }
+  draw();
+}
+$("play").onclick = () => play(!state.playing);
+$("worst").onclick = worst; $("close").onclick = () => { state.picked = -1; draw(); };
+$("metric").onchange = () => { state.metric = METRICS[$("metric").value]; chart(); draw(); };
+$("camera").onchange = () => { preset($("camera").value); draw(); };
+$("colour").onchange = () => { legend(); draw(); }; $("scale").onchange = draw;
+$("water").onchange = () => { water.visible = $("water").checked; draw(); };
+addEventListener("keydown", e => {
+  if (["SELECT", "INPUT", "BUTTON"].includes(e.target.tagName)) return;
+  if (e.key === " ") { e.preventDefault(); play(!state.playing); }
+  else if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); seek(state.t + (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 5 : 0.5)); }
+});
+let last = 0, queued = false;
+function render() { queued = false; pose(); placeCamera(); renderer.render(scene, cam); compass(); readouts(); playhead(); }
+function draw() { if (!queued && !state.playing) { queued = true; requestAnimationFrame(render); } }
+function tick(time) {
+  if (!state.playing) { draw(); return; }
+  state.t = Math.min(END, state.t + Math.min(0.25, (time - last) / 1000) * +$("speed").value); last = time;
+  render(); if (state.t >= END) play(false); else requestAnimationFrame(tick);
+}
+function resize() { const s = $("stage"); renderer.setSize(s.clientWidth, s.clientHeight, false); cam.aspect = s.clientWidth / Math.max(1, s.clientHeight); cam.updateProjectionMatrix(); chart(); draw(); }
+new ResizeObserver(resize).observe($("stage"));
+resize(); preset("array"); legend(); seek(Math.min(D.ramp, END)); play(true);
+</script>
+</body>
+</html>

@@ -1,7 +1,9 @@
-"""Command line: ``fpvsim static``, ``fpvsim dynamic`` and ``fpvsim hydro``, each with a study file."""
+"""Command line: ``fpvsim static``, ``fpvsim dynamic``, ``fpvsim view`` and ``fpvsim hydro``, each with a study file."""
 from __future__ import annotations
 
 import argparse
+import sys
+import webbrowser
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,6 +11,8 @@ import numpy as np
 
 from fpvsim.dynamic_study import CACHE, build_dynamic_study, history, load_dynamic_study, run_dynamic_study, summarise
 from fpvsim.hydrodynamics import solve_waves
+from fpvsim.dynamic import UnstableError
+from fpvsim.view import check_size, write_page
 from fpvsim.study import load_study, read_config, run_study
 
 
@@ -17,6 +21,11 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     static = commands.add_parser("static", help="mooring check over wind directions and water levels")
     dynamic = commands.add_parser("dynamic", help="time-domain simulation with waves and gusts")
+    view = commands.add_parser("view", help="run the time-domain simulation and open a 3D view of it in the browser")
+    view.add_argument("study", type=Path)
+    view.add_argument("-o", "--output", type=Path, help="page to write (default: results/<study name>.html)")
+    view.add_argument("--duration", type=float, help="simulate this many seconds instead of the study's duration")
+    view.add_argument("--no-open", action="store_true", help="write the page without opening it")
     hydro = commands.add_parser("hydro", help="added mass and damping of a middle float in a small patch, from Capytaine")
     hydro.add_argument("study", type=Path)
     hydro.add_argument("--patch", type=int, default=5, help="floats along each side of the patch (default 5)")
@@ -29,9 +38,30 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "hydro":
         return _hydro(args)
+    if args.command == "view":
+        return _view(args)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
     return _static(args) if args.command == "static" else _dynamic(args)
+
+
+def _view(args: argparse.Namespace) -> int:
+    try:
+        study = load_dynamic_study(args.study)
+        if args.duration:
+            study = replace(study, duration=args.duration)
+        check_size(study)
+        print(f"Simulating {study.base.array.count} floats for {study.duration:g} s. Large arrays take minutes...", flush=True)
+        result = run_dynamic_study(study, track_step=0.1)
+    except (OSError, ValueError, UnstableError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    page = args.output or Path("results") / f"{args.study.stem}.html"
+    write_page(page, study, result, args.study.stem)
+    print(f"Wrote {page} ({page.stat().st_size / 1e6:.0f} MB). Open it in any browser; it needs no internet.")
+    if not args.no_open:
+        webbrowser.open(page.resolve().as_uri())
+    return 0
 
 
 def _hydro(args: argparse.Namespace) -> int:

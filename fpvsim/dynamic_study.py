@@ -72,7 +72,8 @@ def build_dynamic_study(cfg: dict[str, Any]) -> DynamicStudy:
                         water_level=level, seed=seed, **{k: float(v) for k, v in d.items()})
 
 
-def run_dynamic_study(study: DynamicStudy, time_step: float | None = None) -> Result:
+def run_dynamic_study(study: DynamicStudy, time_step: float | None = None, track_step: float = 0) -> Result:
+    """``track_step`` > 0 also records the motion of every float at about that interval [s]."""
     dt = time_step or study.time_step
     b, a = study.base, study.base.array
     wind_x, wind_y = wind_force_per_float(a, b.wind, b.wind_speed, study.wind_from_deg)
@@ -83,7 +84,8 @@ def run_dynamic_study(study: DynamicStudy, time_step: float | None = None) -> Re
     loads = Loads(wind_x, wind_y, wind_lift_per_float(a, wind_y), gust, study.wind_height,
                   (current[0] / a.count, current[1] / a.count))
     return simulate(a, study.hydro, study.connector, loads, study.duration, dt, study.waves, b.lines,
-                    study.water_level, study.ramp, output_every=max(1, round(0.05 / dt)), body=study.body)
+                    study.water_level, study.ramp, output_every=max(1, round(0.05 / dt)), body=study.body,
+                    track_every=max(1, round(track_step / dt)) if track_step else 0)
 
 
 def summarise(study: DynamicStudy, r: Result) -> dict[str, float]:
